@@ -134,7 +134,7 @@ def llm_report(items, rows):
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output-dir", default="results/reasoning/contradiction_verdicts_scifact_20261114")
-    parser.add_argument("--llm", nargs="*", default=[], help="ollama:<model> or groq:<model>")
+    parser.add_argument("--llm", nargs="*", default=[], help="ollama:<model>, groq:<model> or gemini:<model>")
     parser.add_argument("--skip-nli", action="store_true")
     args = parser.parse_args(argv)
     output = Path(args.output_dir)
@@ -163,18 +163,11 @@ def main(argv=None) -> int:
         np.save(output / "nli_test_scores.npy", test_scores)
         print("NLI", json.dumps(report["nli"]), flush=True)
 
-    from src.utils.llm_client import GroqLLMClient, OllamaLLMClient
-    from src.utils import config
+    from src.evaluation.judge_agreement import make_client
 
     for spec in args.llm:
         provider, model = spec.split(":", 1)
-        if provider == "ollama":
-            client = OllamaLLMClient(base_url=config.OLLAMA_BASE_URL, model=model, timeout_sec=300,
-                                     keep_alive=config.OLLAMA_KEEP_ALIVE, context_length=8192, max_retries=4)
-        else:
-            from groq import Groq
-
-            client = GroqLLMClient(Groq(api_key=config.GROQ_API_KEY), model=model, fallback_model=model, max_retries=6)
+        client = make_client(spec)
         started = time.time()
         rows = run_llm(client, test, output / f"llm_{provider}_{model.replace('/', '_').replace(':', '_')}.jsonl")
         report.setdefault("llm", {})[spec] = {**llm_report(test, rows), "seconds": round(time.time() - started)}

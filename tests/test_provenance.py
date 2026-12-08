@@ -270,3 +270,35 @@ def test_review_activates_configured_local_semantic_provider(
     assert result["semantic_support"]["enabled"] is True
     assert result["semantic_support"]["model"] == "local-test-model"
     assert [claim["text"] for claim in result["claims"]] == ["Auto checked."]
+
+
+def _passage(paper, n, text="x" * 50):
+    return {"id": f"{paper}-S{n:03d}", "paper_id": paper, "paper_title": paper, "sentence_index": n, "text": text}
+
+
+def test_fit_passages_drops_lowest_ranked_papers_first():
+    from src.pipeline.provenance import fit_passages_to_budget
+
+    passages = [_passage(p, n) for p in ("A", "B", "C") for n in (1, 2)]
+    build = lambda items: "".join(item["text"] for item in items)  # 50 chars per passage
+    kept, prompt, dropped = fit_passages_to_budget(passages, build, max_tokens=70, chars_per_token=3.0)
+    assert [item["paper_id"] for item in kept] == ["A", "A", "B", "B"]
+    assert dropped == ["C"]
+    assert len(prompt) == 200
+
+
+def test_fit_passages_keeps_everything_when_it_fits():
+    from src.pipeline.provenance import fit_passages_to_budget
+
+    passages = [_passage(p, 1) for p in ("A", "B")]
+    kept, _, dropped = fit_passages_to_budget(passages, lambda items: "y" * 10, max_tokens=100)
+    assert kept == passages and dropped == []
+
+
+def test_fit_passages_trims_a_single_long_paper():
+    from src.pipeline.provenance import fit_passages_to_budget
+
+    passages = [_passage("A", n) for n in range(1, 11)]
+    build = lambda items: "".join(item["text"] for item in items)
+    kept, prompt, dropped = fit_passages_to_budget(passages, build, max_tokens=50, chars_per_token=3.0)
+    assert len(kept) == 3 and len(prompt) <= 150 and dropped == []

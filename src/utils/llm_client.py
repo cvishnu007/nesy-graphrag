@@ -256,6 +256,74 @@ class GroqLLMClient:
         )
 
 
+class GeminiLLMClient:
+    """Google Gemini through the Generative Language REST API (evaluation use).
+
+    Thinking models count their reasoning against the output budget, so the
+    request allows ``thinking_allowance`` extra tokens on top of ``max_tokens``.
+    Rate limits (429) and overload (503) are retried with backoff.
+    """
+
+    provider = "gemini"
+    BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models"
+
+    def __init__(self, *, api_key: str, model: str, max_retries: int = 6, timeout_sec: int = 300,
+                 thinking_allowance: int = 8192, session=None, sleep=time.sleep):
+        if not is_configured(api_key):
+            raise RuntimeError("GEMINI_API_KEY is required for gemini:<model> clients")
+        self._api_key = api_key
+        self.model = str(model).strip()
+        if not self.model:
+            raise ValueError("Gemini model must be non-empty")
+        self.max_retries = _positive_setting("max_retries", max_retries)
+        self.timeout_sec = _positive_setting("timeout_sec", timeout_sec)
+        self.thinking_allowance = thinking_allowance
+        self._session = session or requests.Session()
+        self._sleep = sleep
+
+    def complete(
+        self,
+        prompt: str,
+        *,
+        max_tokens: int,
+        temperature: float,
+        reasoning_effort: str | None = None,
+        json_schema: dict | None = None,
+    ) -> str:
+        generation = {"temperature": temperature, "maxOutputTokens": max_tokens + self.thinking_allowance}
+        if json_schema is not None:
+            generation["responseMimeType"] = "application/json"
+            generation["responseJsonSchema"] = json_schema
+        payload = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": generation}
+        url = f"{self.BASE_URL}/{self.model}:generateContent"
+        last = ""
+        for attempt in range(self.max_retries):
+            try:
+                response = self._session.post(url, params={"key": self._api_key}, json=payload,
+                                              timeout=self.timeout_sec)
+            except (requests.ConnectionError, requests.Timeout) as error:
+                last = type(error).__name__
+                self._sleep(min(60.0, 2.0 ** (attempt + 1)))
+                continue
+            if response.status_code in (429, 500, 503):
+                last = f"HTTP {response.status_code}"
+                self._sleep(min(90.0, 5.0 * 2 ** attempt))
+                continue
+            if response.status_code >= 400:
+                raise RuntimeError(f"Gemini request failed with HTTP {response.status_code}: "
+                                   f"{response.text[:300]}")
+            try:
+                candidate = response.json()["candidates"][0]
+                parts = candidate.get("content", {}).get("parts", [])
+                text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+            except (KeyError, IndexError, TypeError, ValueError) as error:
+                raise RuntimeError("Gemini returned an invalid response") from error
+            if not text.strip():
+                raise RuntimeError(f"Gemini returned no text (finishReason={candidate.get('finishReason')})")
+            return text
+        raise RuntimeError(f"Gemini request failed after {self.max_retries} attempts ({last})")
+
+
 def create_llm_client() -> LLMClient:
     """Construct only the configured provider implementation."""
     if LLM_PROVIDER == "ollama":

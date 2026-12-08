@@ -116,6 +116,12 @@ def make_client(spec):
     if provider == "ollama":
         return OllamaLLMClient(base_url=config.OLLAMA_BASE_URL, model=model, timeout_sec=300,
                                keep_alive=config.OLLAMA_KEEP_ALIVE, context_length=8192, max_retries=4)
+    if provider == "gemini":
+        from src.utils.llm_client import GeminiLLMClient
+
+        return GeminiLLMClient(api_key=config.GEMINI_API_KEY, model=model)
+    if provider != "groq":
+        raise ValueError(f"Unknown provider '{provider}' (use ollama:, groq: or gemini:)")
     from groq import Groq
 
     return GroqLLMClient(Groq(api_key=config.GROQ_API_KEY), model=model, fallback_model=model, max_retries=6)

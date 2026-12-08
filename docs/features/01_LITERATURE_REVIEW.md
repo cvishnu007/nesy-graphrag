@@ -121,6 +121,7 @@ EVIDENCE: <passage ID>, <passage ID>
 ```
 
 - If the output cannot be parsed into any valid claim, the system makes **one repair call** with the parse errors and tries again.
+- **Prompt budget.** Ten full abstracts come to about 9,000–10,000 tokens, more than Ollama's 8,192-token window, and Ollama silently cuts the *start* of an over-long prompt (the citation rules), after which the model cites paper IDs and every claim is withheld. `fit_passages_to_budget` therefore keeps the highest-ranked papers whose passages fit `REVIEW_MAX_PROMPT_TOKENS` (default: context − 1,400 answer tokens − 900 for the repair call; estimated as characters ÷ 3) and drops the rest from the prompt. With the local 7B model the summary usually uses the top 5 papers; all 10 are still listed, and the app marks the ones left out ("not in summary").
 
 ### Step 9: Provenance validation (the key symbolic check)
 
@@ -179,6 +180,7 @@ Per claim: only passage decisions with confidence ≥ 0.70 count; a confident co
 | `GRAPH_GATE_MODE` / `GRAPH_RELATIVE_MARGIN` | `relative` / 0.03 | `.env` |
 | `COLLAPSE_NEAR_DUPLICATES` | true | `.env` |
 | LLM | `qwen2.5:7b-instruct`, temperature 0, 1,400 tokens | `.env`, `review.py` |
+| `REVIEW_MAX_PROMPT_TOKENS` | `OLLAMA_CONTEXT_LENGTH` − 2,300 (5,892 at 8,192) with Ollama; 24,000 with Groq | `config.py` (override in `.env`) |
 | `SEMANTIC_SUPPORT_MIN_CONFIDENCE` | 0.70 | `config.py` |
 
 ---

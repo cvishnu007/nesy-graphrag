@@ -38,6 +38,9 @@ NEO4J_ALLOW_RESET = os.getenv("NEO4J_ALLOW_RESET", "false").strip().lower() in {
 # ── Groq ──────────────────────────────────────────────
 GROQ_API_KEY   = os.getenv("GROQ_API_KEY")
 
+# ── Gemini (evaluation only: comparison with external models) ──
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+
 # ── Semantic Scholar ──────────────────────────────────
 SEMANTIC_SCHOLAR_API_KEY  = os.getenv("SEMANTIC_SCHOLAR_API_KEY")
 SEMANTIC_SCHOLAR_BASE_URL = os.getenv(
@@ -136,6 +139,16 @@ OLLAMA_FALLBACK_MODEL = os.getenv("OLLAMA_FALLBACK_MODEL", "").strip()
 OLLAMA_TIMEOUT_SEC = _positive_llm_int("OLLAMA_TIMEOUT_SEC", 300)
 OLLAMA_KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "10m").strip()
 OLLAMA_CONTEXT_LENGTH = _positive_llm_int("OLLAMA_CONTEXT_LENGTH", 8192)
+
+# Review prompt budget. Ollama silently drops the START of an over-long prompt (the
+# instructions), so the review keeps its prompt below the context window minus the
+# 1,400-token answer and room for the repair call's quoted answer. Estimated tokens
+# = characters / REVIEW_CHARS_PER_TOKEN (3.09 measured on abstract passages).
+REVIEW_MAX_PROMPT_TOKENS = _positive_llm_int(
+    "REVIEW_MAX_PROMPT_TOKENS",
+    OLLAMA_CONTEXT_LENGTH - 1400 - 900 if LLM_PROVIDER == "ollama" else 24000,
+)
+REVIEW_CHARS_PER_TOKEN = 3.0
 
 for _name, _value in {
     "OLLAMA_BASE_URL": OLLAMA_BASE_URL,

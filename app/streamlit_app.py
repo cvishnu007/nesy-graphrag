@@ -178,6 +178,10 @@ if run and query:
                     st.code(error)
 
         st.markdown("### 📄 Retrieved Papers")
+        dropped = set(result.get("context_dropped_paper_ids") or [])
+        if dropped:
+            st.caption(f"The summary uses the top {len(papers) - len(dropped)} papers; the {len(dropped)} marked "
+                       "“not in summary” did not fit the local model's context window.")
         source_badges = {
             "both": "🟢 vector + graph", "neural": "🔵 vector", "symbolic": "🟠 graph",
             "lexical": "🟣 keyword (BM25)",
@@ -188,6 +192,8 @@ if run and query:
                 badge += " + keyword"
             title = (p.get("title") or "Untitled").strip()
             label = f"{badge} · {title[:110]}{'…' if len(title) > 110 else ''} ({p.get('year', '')})"
+            if p.get("id") in dropped:
+                label += " · not in summary"
             with st.expander(label):
                 st.markdown(f"#### {title}")
                 st.caption(f"{p.get('year', '')} · {p.get('category') or 'uncategorised'} · "

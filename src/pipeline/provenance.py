@@ -63,6 +63,31 @@ def build_passages(papers: Iterable[dict], verified: dict[str, str]) -> list[dic
     return passages
 
 
+def fit_passages_to_budget(passages: list[dict], build_prompt, max_tokens: int,
+                           chars_per_token: float = 3.0) -> tuple[list[dict], str, list[str]]:
+    """Keep the highest-ranked papers whose passages fit the prompt budget.
+
+    Papers keep their retrieval order; whole papers are dropped from the bottom
+    until ``build_prompt(passages)`` is estimated to fit. If the top paper alone
+    is too long, its last sentences are dropped. Returns (kept passages, prompt,
+    IDs of papers dropped from the context).
+    """
+    def fits(prompt):
+        return len(prompt) / chars_per_token <= max_tokens
+
+    order = list(dict.fromkeys(item["paper_id"] for item in passages))
+    for keep in range(len(order), 0, -1):
+        allowed = set(order[:keep])
+        kept = [item for item in passages if item["paper_id"] in allowed]
+        prompt = build_prompt(kept)
+        if fits(prompt):
+            return kept, prompt, order[keep:]
+    kept = [item for item in passages if order and item["paper_id"] == order[0]]
+    while len(kept) > 1 and not fits(build_prompt(kept)):
+        kept = kept[:-1]
+    return kept, build_prompt(kept), order[1:]
+
+
 def format_passage_context(passages: Iterable[dict]) -> str:
     """Format passages for an LLM while retaining exact citation IDs."""
     rows = []

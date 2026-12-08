@@ -3,6 +3,7 @@ import sys
 
 sys.path.append(os.path.join(os.path.dirname(__file__), "..", ".."))
 from src.utils.config import (
+    REVIEW_CHARS_PER_TOKEN, REVIEW_MAX_PROMPT_TOKENS,
     TOP_K, SEMANTIC_SUPPORT_MIN_CONFIDENCE, SEMANTIC_SUPPORT_MODEL,
 )
 from src.pipeline.retrieval import nesy_retrieve, vector_only_retrieve
@@ -10,6 +11,7 @@ from src.pipeline.validator import validate_citations
 from src.pipeline.prompts import build_review_prompt, build_review_repair_prompt
 from src.pipeline.provenance import (
     build_passages,
+    fit_passages_to_budget,
     format_passage_context,
     parse_review_claims,
     render_grounded_review,
@@ -109,8 +111,15 @@ def llm_review(
     verified = validate_citations(driver, [p["id"] for p in papers if p.get("id")])
     print(f"[Validator] {len(verified)}/{len(papers)} citations verified")
 
-    passages = build_passages(papers, verified)
-    prompt = build_review_prompt(format_passage_context(passages), query)
+    passages, prompt, context_dropped = fit_passages_to_budget(
+        build_passages(papers, verified),
+        lambda items: build_review_prompt(format_passage_context(items), query),
+        REVIEW_MAX_PROMPT_TOKENS,
+        REVIEW_CHARS_PER_TOKEN,
+    )
+    if context_dropped:
+        print(f"[Context] {len(context_dropped)} lower-ranked papers left out of the prompt to fit "
+              f"{REVIEW_MAX_PROMPT_TOKENS} tokens")
 
     print("[LLM] Generating answer...")
     try:
@@ -135,7 +144,8 @@ def llm_review(
         and not raw_answer.startswith("LLM call failed:")
     ):
         print("[Provenance] No valid claims; attempting one structured-output repair...")
-        repair_prompt = build_review_repair_prompt(prompt, raw_answer, parse_errors)
+        # Quote at most ~600 tokens of the failed answer so the repair prompt also fits.
+        repair_prompt = build_review_repair_prompt(prompt, raw_answer[:1800], parse_errors)
         try:
             repaired_answer = llm_client.complete(
                 repair_prompt,
@@ -198,6 +208,7 @@ def llm_review(
         "raw_answers": raw_answers,
         "verified": verified,
         "passages": passages,
+        "context_dropped_paper_ids": context_dropped,
         "claims": output_claims,
         "unsupported_claims": provenance["unsupported_claims"],
         "semantic_unsupported_claims": semantic_unsupported_claims,
